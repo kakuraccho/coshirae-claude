@@ -36,10 +36,85 @@ func main() {
 }
 
 func run() error {
-	if len(os.Args) != 2 {
-		return fmt.Errorf("使い方: coshirae <ファイル名.c>")
+	if len(os.Args) > 2 {
+		return fmt.Errorf("使い方: coshirae [ファイル名.c]")
 	}
-	target := os.Args[1]
+
+	c := newConsole()
+	defer c.restore()
+
+	cfg, err := LoadConfig(c.in)
+	if err != nil {
+		return err
+	}
+
+	if len(os.Args) == 2 {
+		return runFile(os.Args[1], c, cfg)
+	}
+	return runDir(".", c, cfg)
+}
+
+// runDir はディレクトリ直下の .c ファイルをまとめて処理する。
+// コメント済みのものは自動でスキップし、開始前に対象一覧の確認を取る。
+func runDir(dir string, c *console, cfg Config) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	var all []string
+	for _, e := range entries {
+		if !e.IsDir() && filepath.Ext(e.Name()) == ".c" {
+			all = append(all, e.Name())
+		}
+	}
+	if len(all) == 0 {
+		return fmt.Errorf(".c ファイルが見つかりません")
+	}
+
+	var pending, skipped []string
+	for _, name := range all {
+		src, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			return err
+		}
+		if IsAlreadyCommented(string(src)) {
+			skipped = append(skipped, name)
+		} else {
+			pending = append(pending, name)
+		}
+	}
+	if len(skipped) > 0 {
+		fmt.Printf("既にコメント済みのためスキップ (%d件): %s\n", len(skipped), strings.Join(skipped, ", "))
+	}
+	if len(pending) == 0 {
+		fmt.Println("処理対象のファイルがありません。")
+		return nil
+	}
+	fmt.Printf("処理対象 (%d件): %s\n", len(pending), strings.Join(pending, ", "))
+	if !confirm(c.in, "進めますか? (y/n): ") {
+		return fmt.Errorf("中断しました")
+	}
+
+	var done, failed []string
+	for _, name := range pending {
+		fmt.Printf("\n===== %s =====\n", name)
+		if err := runFile(filepath.Join(dir, name), c, cfg); err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			failed = append(failed, name)
+			continue
+		}
+		done = append(done, name)
+	}
+
+	fmt.Printf("\n完了: 成功 %d件\n", len(done))
+	if len(failed) > 0 {
+		fmt.Printf("失敗 (%d件): %s\n", len(failed), strings.Join(failed, ", "))
+	}
+	return nil
+}
+
+// runFile は単一の .c ファイルを処理する。
+func runFile(target string, c *console, cfg Config) error {
 	if filepath.Ext(target) != ".c" {
 		return fmt.Errorf("%s: .c ファイルを指定してください", target)
 	}
@@ -54,17 +129,9 @@ func run() error {
 	if err != nil {
 		return err
 	}
-
-	c := newConsole()
-	defer c.restore()
-
-	cfg, err := LoadConfig(c.in)
-	if err != nil {
-		return err
-	}
 	report := ReportName(target)
 
-	if strings.HasPrefix(strings.TrimSpace(string(src)), "/*") {
+	if IsAlreadyCommented(string(src)) {
 		fmt.Println("警告: このファイルには既に先頭コメントが付いているようです。")
 		if !confirm(c.in, "続行しますか? (y/n): ") {
 			return fmt.Errorf("中断しました")

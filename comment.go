@@ -47,6 +47,11 @@ func Insert(src, header, footer string) string {
 	return header + "\n" + body + "\n\n" + footer
 }
 
+// IsAlreadyCommented はソース先頭に既にコメントブロックが付いているかを返す。
+func IsAlreadyCommented(src string) bool {
+	return strings.HasPrefix(strings.TrimSpace(src), "/*")
+}
+
 // NormalizeSession は pty の記録を平文にする。
 // CRLF・CR を LF に直し、末尾の空白と改行を取り除く。
 func NormalizeSession(s string) string {

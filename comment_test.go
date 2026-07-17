@@ -47,6 +47,24 @@ func TestBuildFooterBlankLineInRun(t *testing.T) {
 	}
 }
 
+func TestIsAlreadyCommented(t *testing.T) {
+	cases := []struct {
+		in   string
+		want bool
+	}{
+		{"/*\n * old\n */\nint main(void){}\n", true},
+		{"\n\n/* x */\n", true},
+		{"#include <stdio.h>\n", false},
+		{"// 行コメントは対象外\n", false},
+		{"", false},
+	}
+	for _, c := range cases {
+		if got := IsAlreadyCommented(c.in); got != c.want {
+			t.Errorf("IsAlreadyCommented(%q) = %v, want %v", c.in, got, c.want)
+		}
+	}
+}
+
 func TestNormalizeSession(t *testing.T) {
 	got := NormalizeSession("a = 73\r\n良\r\n")
 	want := "a = 73\n良"
